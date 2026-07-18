@@ -1,0 +1,150 @@
+import type { Pool, RowDataPacket } from 'mysql2/promise'
+import type { HourProduction, LedStatus, Machine, MachineStatus } from '../types.js'
+
+interface MachineStatusRow extends RowDataPacket, Machine {
+  ScadaID: number | null
+  ScadaNO: number | null
+  HourScadaNO: number | null
+  WkcntrNum: number | null
+  WkcntrCount: number | null
+  OneToMany: number | null
+  WkcntrSum: number | null
+  LedStatus: number | null
+  ItemString: string | null
+  OtherMsg: string | null
+  ScadaCreateTime: string | null
+}
+
+interface TotalRow extends RowDataPacket {
+  total: number
+}
+
+interface HourProductionRow extends RowDataPacket {
+  HourScadaNO: number
+  WkcntrSum: number
+}
+
+export interface ScadaRepositoryContract {
+  getMachineStatuses(scadaNo: number, area: string): Promise<MachineStatus[]>
+  getTotalProduction(startScadaNo: number, endScadaNo: number, area: string): Promise<number>
+  getHourlyProduction(machineId: number, startScadaNo: number, endScadaNo: number): Promise<HourProduction[]>
+}
+
+const toLedStatus = (value: number | null): LedStatus => {
+  if (value === 0 || value === 1 || value === 2 || value === 3) return value
+  return -1
+}
+
+export class ScadaRepository implements ScadaRepositoryContract {
+  private readonly pool: Pool
+
+  public constructor(pool: Pool) {
+    this.pool = pool
+  }
+
+  public async getMachineStatuses(scadaNo: number, area: string): Promise<MachineStatus[]> {
+    const [rows] = await this.pool.execute<MachineStatusRow[]>(
+      `SELECT
+         m.*,
+         s.ScadaID,
+         s.ScadaNO,
+         s.HourScadaNO,
+         s.WkcntrNum,
+         s.WkcntrCount,
+         s.OneToMany,
+         s.WkcntrSum,
+         s.LedStatus,
+         s.ItemString,
+         s.OtherMsg,
+         s.CreateTime AS ScadaCreateTime
+       FROM t_machine AS m
+       LEFT JOIN t_scadadata AS s
+         ON s.MachineID = m.MachineID
+        AND s.ScadaNO = ?
+       WHERE m.Area = ?
+         AND m.Status = 1
+       ORDER BY COALESCE(m.OrderBy, 0), m.MachineID`,
+      [scadaNo, area],
+    )
+
+    return rows.map((row) => {
+      const machine: Machine = {
+        MachineID: row.MachineID,
+        MachineNO: row.MachineNO,
+        MacAddr: row.MacAddr,
+        ShortName: row.ShortName,
+        FullName: row.FullName,
+        Brand: row.Brand,
+        Model: row.Model,
+        Detail: row.Detail,
+        Area: row.Area,
+        Stype: row.Stype,
+        OutDate: row.OutDate,
+        Status: row.Status,
+        IpAddr: row.IpAddr,
+        PortNum: row.PortNum,
+        OrderBy: row.OrderBy,
+        trCount: row.trCount,
+        tdCount: row.tdCount,
+        colIndex: row.colIndex,
+        tempItem: row.tempItem,
+        tempOneToMany: row.tempOneToMany,
+        CreateUser: row.CreateUser,
+        CreateTime: row.CreateTime,
+        UpdateUser: row.UpdateUser,
+        UpdateTime: row.UpdateTime,
+      }
+
+      return {
+        ScadaID: row.ScadaID,
+        ScadaNO: row.ScadaNO ?? scadaNo,
+        HourScadaNO: row.HourScadaNO,
+        WkcntrNum: row.WkcntrNum ?? 0,
+        WkcntrCount: row.WkcntrCount ?? 0,
+        OneToMany: row.OneToMany ?? 1,
+        WkcntrSum: row.WkcntrSum ?? 0,
+        LedStatus: toLedStatus(row.LedStatus),
+        ItemString: row.ItemString ?? '',
+        OtherMsg: row.OtherMsg,
+        CreateTime: row.ScadaCreateTime ?? row.CreateTime,
+        MachineID: machine,
+      }
+    })
+  }
+
+  public async getTotalProduction(startScadaNo: number, endScadaNo: number, area: string): Promise<number> {
+    const [rows] = await this.pool.execute<TotalRow[]>(
+      `SELECT COALESCE(SUM(s.WkcntrSum), 0) AS total
+         FROM t_scadadata AS s
+         INNER JOIN t_machine AS m ON m.MachineID = s.MachineID
+        WHERE s.ScadaNO >= ?
+          AND s.ScadaNO < ?
+          AND s.WkcntrSum > 0
+          AND m.Area = ?`,
+      [startScadaNo, endScadaNo, area],
+    )
+    return rows[0]?.total ?? 0
+  }
+
+  public async getHourlyProduction(
+    machineId: number,
+    startScadaNo: number,
+    endScadaNo: number,
+  ): Promise<HourProduction[]> {
+    const [rows] = await this.pool.execute<HourProductionRow[]>(
+      `SELECT HourScadaNO, COALESCE(SUM(WkcntrSum), 0) AS WkcntrSum
+         FROM t_scadadata
+        WHERE ScadaNO >= ?
+          AND ScadaNO < ?
+          AND WkcntrSum > 0
+          AND MachineID = ?
+        GROUP BY HourScadaNO
+        ORDER BY HourScadaNO`,
+      [startScadaNo, endScadaNo, machineId],
+    )
+    return rows.map((row) => ({
+      HourScadaNO: row.HourScadaNO,
+      WkcntrSum: row.WkcntrSum,
+    }))
+  }
+}
