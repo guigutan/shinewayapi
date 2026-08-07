@@ -11,7 +11,13 @@ const configSchema = z.object({
   DB_PASSWORD: z.string(),
   DB_CORE_DATABASE: z.string().min(1).default('db_shineway'),
   DB_SCADA_DATABASE: z.string().min(1).default('db_shinewayscada'),
+  DB_ATTENDANCE_DATABASE: z.string().min(1).default('db_shinewayattendance'),
   DB_CONNECTION_LIMIT: z.coerce.number().int().min(1).max(100).default(10),
+  OA_DB_HOST: z.string().min(1),
+  OA_DB_PORT: z.coerce.number().int().min(1).max(65_535).default(1433),
+  OA_DB_USER: z.string().min(1),
+  OA_DB_PASSWORD: z.string(),
+  OA_DB_DATABASE: z.string().min(1).default('ecology'),
 })
 
 const parsed = configSchema.safeParse(process.env)

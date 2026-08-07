@@ -23,6 +23,20 @@ export interface Machine {
   CreateTime: string
   UpdateUser: string | null
   UpdateTime: string
+  MachineTypeIconUrl?: string | null
+}
+
+export interface MachineType {
+  Stype: string
+  DisplayName: string
+  Status: number
+  OrderBy: number
+  MachineCount: number
+  IconMime: string | null
+  IconUpdatedAt: string | null
+  IconUrl: string | null
+  CreateTime: string
+  UpdateTime: string
 }
 
 export type LedStatus = -1 | 0 | 1 | 2 | 3

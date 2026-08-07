@@ -2,6 +2,7 @@ import { buildApp } from './app.js'
 import { config } from './config.js'
 import { closeDatabasePools, createDatabasePools } from './database.js'
 import { MachineRepository } from './repositories/machine-repository.js'
+import { MachineTypeRepository } from './repositories/machine-type-repository.js'
 import { ScadaRepository } from './repositories/scada-repository.js'
 
 const pools = createDatabasePools(config)
@@ -9,6 +10,7 @@ const app = await buildApp({
   corsOrigins: config.corsOrigins,
   pools,
   machineRepository: new MachineRepository(pools.scada),
+  machineTypeRepository: new MachineTypeRepository(pools.scada),
   scadaRepository: new ScadaRepository(pools.scada),
 })
 

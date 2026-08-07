@@ -17,6 +17,34 @@ export interface ScadaRoutesOptions {
 }
 
 export const scadaRoutes: FastifyPluginAsync<ScadaRoutesOptions> = async (app, options) => {
+  app.get('/dashboard', async (request, reply) => {
+    const query = z.object({
+      scadaNo: scadaNoSchema,
+      area: z.string().trim().min(1).max(50),
+      todayStart: scadaNoSchema,
+      todayEnd: scadaNoSchema,
+      lastStart: scadaNoSchema,
+      lastEnd: scadaNoSchema,
+      currentStart: scadaNoSchema,
+      currentEnd: scadaNoSchema,
+    }).parse(request.query)
+    if (!options.repository.getProductionTotals) {
+      return reply.status(501).send({ error: '看板快照接口尚未配置' })
+    }
+    const [machines, totals] = await Promise.all([
+      options.repository.getMachineStatuses(query.scadaNo, query.area),
+      options.repository.getProductionTotals({
+        todayStart: query.todayStart,
+        todayEnd: query.todayEnd,
+        lastStart: query.lastStart,
+        lastEnd: query.lastEnd,
+        currentStart: query.currentStart,
+        currentEnd: query.currentEnd,
+      }, query.area),
+    ])
+    return reply.send({ data: { machines, totals } })
+  })
+
   app.get('/machines/status', async (request, reply) => {
     const query = z.object({
       scadaNo: scadaNoSchema,

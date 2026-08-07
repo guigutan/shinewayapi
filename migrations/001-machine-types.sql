@@ -1,0 +1,24 @@
+CREATE TABLE IF NOT EXISTS t_machine_type (
+  Stype VARCHAR(30) NOT NULL PRIMARY KEY,
+  DisplayName VARCHAR(100) NOT NULL,
+  IconData MEDIUMBLOB NULL,
+  IconMime VARCHAR(50) NULL,
+  IconUpdatedAt DATETIME(6) NULL,
+  Status TINYINT(1) NOT NULL DEFAULT 1,
+  OrderBy INT NOT NULL DEFAULT 0,
+  CreateTime DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UpdateTime DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci;
+
+ALTER TABLE t_machine_type
+  MODIFY Stype VARCHAR(30)
+  CHARACTER SET utf8mb4 COLLATE utf8mb4_uca1400_ai_ci NOT NULL;
+
+INSERT INTO t_machine_type (Stype, DisplayName, Status, OrderBy)
+SELECT DISTINCT Stype, Stype, 1, 0
+FROM t_machine
+WHERE Stype IS NOT NULL AND TRIM(Stype) <> ''
+ON DUPLICATE KEY UPDATE DisplayName = VALUES(DisplayName);
+
+CREATE INDEX IF NOT EXISTS idx_machine_area_status_order
+  ON t_machine (Area, Status, OrderBy, MachineID);
