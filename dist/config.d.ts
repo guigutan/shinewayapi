@@ -1,0 +1,21 @@
+import 'dotenv/config';
+export declare const config: {
+    HOST: string;
+    PORT: number;
+    CORS_ORIGINS: string;
+    DB_HOST: string;
+    DB_PORT: number;
+    DB_USER: string;
+    DB_PASSWORD: string;
+    DB_CORE_DATABASE: string;
+    DB_SCADA_DATABASE: string;
+    DB_ATTENDANCE_DATABASE: string;
+    DB_CONNECTION_LIMIT: number;
+    OA_DB_HOST: string;
+    OA_DB_PORT: number;
+    OA_DB_USER: string;
+    OA_DB_PASSWORD: string;
+    OA_DB_DATABASE: string;
+    corsOrigins: string[];
+};
+export type AppConfig = typeof config;
