@@ -6,6 +6,7 @@ import type { DatabasePools } from './database.js'
 import type { MachineRepositoryContract } from './repositories/machine-repository.js'
 import type { MachineTypeRepositoryContract } from './repositories/machine-type-repository.js'
 import type { ScadaRepositoryContract } from './repositories/scada-repository.js'
+import type { ProductionAnalyticsRepository } from './repositories/production-analytics.js'
 import { machineRoutes } from './routes/machines.js'
 import { machineTypeRoutes } from './routes/machine-types.js'
 import { scadaRoutes } from './routes/scada.js'
@@ -13,6 +14,7 @@ import { authRoutes } from './routes/auth.js'
 import { adminUserRoutes } from './routes/admin-users.js'
 import { reportRoutes } from './routes/reports.js'
 import { attendanceRoutes } from './routes/attendance.js'
+import { productionPlanningRoutes } from './routes/production-planning.js'
 import { getAuthUser } from './auth.js'
 
 export interface BuildAppOptions {
@@ -21,6 +23,7 @@ export interface BuildAppOptions {
   machineRepository: MachineRepositoryContract
   machineTypeRepository?: MachineTypeRepositoryContract
   scadaRepository: ScadaRepositoryContract
+  productionAnalyticsRepository?: ProductionAnalyticsRepository
   logger?: boolean
 }
 
@@ -92,8 +95,11 @@ export const buildApp = async (options: BuildAppOptions): Promise<FastifyInstanc
     }
 
     const databaseErrorCode = getDatabaseErrorCode(error)
+    if (databaseErrorCode === 'LAYOUT_POSITION_INVALID' || databaseErrorCode === 'LAYOUT_POSITION_DUPLICATE') {
+      return reply.status(409).send({ error: error instanceof Error ? error.message : '机台分布图位置无效' })
+    }
     if (databaseErrorCode === 'ER_DUP_ENTRY') {
-      return reply.status(409).send({ error: '机台编号或 MAC 地址已存在' })
+      return reply.status(409).send({ error: '编号、地址或同一时刻的排产记录已存在' })
     }
 
     app.log.error(error)
@@ -103,9 +109,11 @@ export const buildApp = async (options: BuildAppOptions): Promise<FastifyInstanc
   await app.register(scadaRoutes, {
     prefix: '/api/scada',
     repository: options.scadaRepository,
+    ...(options.productionAnalyticsRepository ? { analyticsRepository: options.productionAnalyticsRepository } : {}),
   })
   await app.register(authRoutes, { prefix: '/api/auth', pool: options.pools.core })
-  await app.register(adminUserRoutes, { prefix: '/api/admin', pool: options.pools.core })
+  await app.register(adminUserRoutes, { prefix: '/api/admin', pool: options.pools.core, oaPool: options.pools.oa })
+  await app.register(productionPlanningRoutes, { prefix: '/api/admin/planning', corePool: options.pools.core, scadaPool: options.pools.scada })
   await app.register(reportRoutes, { prefix: '/api/reports', oaPool: options.pools.oa })
   await app.register(attendanceRoutes, { prefix: '/api/attendance', corePool: options.pools.core, attendancePool: options.pools.attendance })
   await app.register(machineRoutes, {

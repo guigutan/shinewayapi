@@ -26,6 +26,7 @@ export interface MachineMutation {
   OrderBy: number
   trCount: number
   tdCount: number
+  rowIndex: number
   colIndex: number
   tempItem: string | null
   tempOneToMany: number
@@ -53,7 +54,7 @@ export interface MachineRepositoryContract {
 
 const machineColumns = `MachineID, MachineNO, ShortName, FullName, Brand, Model,
   Detail, Area, Stype, OutDate, Status, MacAddr, IpAddr, PortNum, OrderBy,
-  trCount, tdCount, colIndex, tempItem, tempOneToMany,
+  trCount, tdCount, rowIndex, colIndex, tempItem, tempOneToMany,
   CreateUser, CreateTime, UpdateUser, UpdateTime`
 
 const mutationValues = (input: MachineMutation): Array<string | number | null> => [
@@ -73,6 +74,7 @@ const mutationValues = (input: MachineMutation): Array<string | number | null> =
   input.OrderBy,
   input.trCount,
   input.tdCount,
+  input.rowIndex,
   input.colIndex,
   input.tempItem,
   input.tempOneToMany,
@@ -130,31 +132,63 @@ export class MachineRepository implements MachineRepositoryContract {
   }
 
   public async create(input: MachineMutation): Promise<Machine> {
+    await this.assertLayoutPosition(input)
     const [result] = await this.pool.execute<ResultSetHeader>(
       `INSERT INTO t_machine (
          MachineNO, ShortName, FullName, Brand, Model, Detail, Area, Stype,
          OutDate, Status, MacAddr, IpAddr, PortNum, OrderBy, trCount, tdCount,
-         colIndex, tempItem, tempOneToMany, CreateUser, UpdateUser
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         rowIndex, colIndex, tempItem, tempOneToMany, CreateUser, UpdateUser
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [...mutationValues(input), input.operator, input.operator],
     )
+    if (input.trCount > 0 && input.tdCount > 0) {
+      await this.pool.execute(
+        'UPDATE t_machine SET trCount=?,tdCount=? WHERE Area=? AND Status=1 AND MachineID<>?',
+        [input.trCount, input.tdCount, input.Area, result.insertId],
+      )
+    }
     const machine = await this.findById(result.insertId)
     if (!machine) throw new Error('Created machine could not be loaded')
     return machine
   }
 
   public async update(machineId: number, input: MachineMutation): Promise<Machine | null> {
+    await this.assertLayoutPosition(input, machineId)
     const [result] = await this.pool.execute<ResultSetHeader>(
       `UPDATE t_machine SET
          MachineNO = ?, ShortName = ?, FullName = ?, Brand = ?, Model = ?,
          Detail = ?, Area = ?, Stype = ?, OutDate = ?, Status = ?, MacAddr = ?,
          IpAddr = ?, PortNum = ?, OrderBy = ?, trCount = ?, tdCount = ?,
-         colIndex = ?, tempItem = ?, tempOneToMany = ?, UpdateUser = ?
+         rowIndex = ?, colIndex = ?, tempItem = ?, tempOneToMany = ?, UpdateUser = ?
        WHERE MachineID = ?`,
       [...mutationValues(input), input.operator, machineId],
     )
     if (result.affectedRows === 0) return null
+    if (input.trCount > 0 && input.tdCount > 0) {
+      await this.pool.execute(
+        'UPDATE t_machine SET trCount=?,tdCount=? WHERE Area=? AND Status=1 AND MachineID<>?',
+        [input.trCount, input.tdCount, input.Area, machineId],
+      )
+    }
     return this.findById(machineId)
+  }
+
+  private async assertLayoutPosition(input: MachineMutation, machineId = 0): Promise<void> {
+    if (input.rowIndex > input.trCount || input.colIndex > input.tdCount) {
+      const error = new Error('机台所在行或所在列超出分布图范围') as Error & { code: string }
+      error.code = 'LAYOUT_POSITION_INVALID'
+      throw error
+    }
+    if (input.rowIndex === 0 || input.colIndex === 0) return
+    const [rows] = await this.pool.execute<RowDataPacket[]>(
+      'SELECT MachineNO FROM t_machine WHERE Area=? AND rowIndex=? AND colIndex=? AND Status=1 AND MachineID<>? LIMIT 1',
+      [input.Area, input.rowIndex, input.colIndex, machineId],
+    )
+    if (rows[0]) {
+      const error = new Error(`该位置已被机台 ${String(rows[0]['MachineNO'])} 使用`) as Error & { code: string }
+      error.code = 'LAYOUT_POSITION_DUPLICATE'
+      throw error
+    }
   }
 
   public async deactivate(machineId: number, operator: string): Promise<boolean> {

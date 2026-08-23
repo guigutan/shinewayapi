@@ -38,6 +38,7 @@ const machinePayloadSchema = z.object({
   OrderBy: z.number().int().default(0),
   trCount: z.number().int().min(0).default(0),
   tdCount: z.number().int().min(0).default(0),
+  rowIndex: z.number().int().min(0).default(0),
   colIndex: z.number().int().min(0).default(0),
   tempItem: nullableText(255),
   tempOneToMany: z.number().int().min(1).default(1),

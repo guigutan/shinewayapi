@@ -8,6 +8,19 @@ const rangeSchema = z.object({
     path: ['end'],
 });
 export const scadaRoutes = async (app, options) => {
+    const analyticsSchema = z.object({
+        area: z.string().trim().min(1).max(50),
+        todayStart: scadaNoSchema, todayEnd: scadaNoSchema,
+        lastStart: scadaNoSchema, lastEnd: scadaNoSchema,
+        currentStart: scadaNoSchema, currentEnd: scadaNoSchema,
+        hourlyStart: scadaNoSchema, hourlyEnd: scadaNoSchema,
+    });
+    const ranges = (query) => ({
+        today: { start: query.todayStart, end: query.todayEnd },
+        last: { start: query.lastStart, end: query.lastEnd },
+        current: { start: query.currentStart, end: query.currentEnd },
+        hourly: { start: query.hourlyStart, end: query.hourlyEnd },
+    });
     app.get('/dashboard', async (request, reply) => {
         const query = z.object({
             scadaNo: scadaNoSchema,
@@ -22,7 +35,7 @@ export const scadaRoutes = async (app, options) => {
         if (!options.repository.getProductionTotals) {
             return reply.status(501).send({ error: '看板快照接口尚未配置' });
         }
-        const [machines, totals] = await Promise.all([
+        const [machines, totals, unplannedMachines] = await Promise.all([
             options.repository.getMachineStatuses(query.scadaNo, query.area),
             options.repository.getProductionTotals({
                 todayStart: query.todayStart,
@@ -32,8 +45,9 @@ export const scadaRoutes = async (app, options) => {
                 currentStart: query.currentStart,
                 currentEnd: query.currentEnd,
             }, query.area),
+            options.analyticsRepository?.getUnplannedMachinesLastHour(query.area, query.scadaNo) ?? Promise.resolve([]),
         ]);
-        return reply.send({ data: { machines, totals } });
+        return reply.send({ data: { machines, totals, unplannedMachines } });
     });
     app.get('/machines/status', async (request, reply) => {
         const query = z.object({
@@ -56,6 +70,21 @@ export const scadaRoutes = async (app, options) => {
         }).parse(request.params);
         const query = rangeSchema.parse(request.query);
         const data = await options.repository.getHourlyProduction(params.machineId, query.start, query.end);
+        return reply.send({ data });
+    });
+    app.get('/production/report', async (request, reply) => {
+        if (!options.analyticsRepository)
+            return reply.status(501).send({ error: '产能分析接口尚未配置' });
+        const query = analyticsSchema.extend({ dimension: z.enum(['product', 'machine']) }).parse(request.query);
+        const data = await options.analyticsRepository.getReport({ dimension: query.dimension, area: query.area, ...ranges(query) });
+        return reply.send({ data });
+    });
+    app.get('/machines/:machineId/production/context', async (request, reply) => {
+        if (!options.analyticsRepository)
+            return reply.status(501).send({ error: '产能分析接口尚未配置' });
+        const params = z.object({ machineId: z.coerce.number().int().positive() }).parse(request.params);
+        const query = analyticsSchema.parse(request.query);
+        const data = await options.analyticsRepository.getMachineContext(params.machineId, query.area, ranges(query));
         return reply.send({ data });
     });
 };

@@ -4,6 +4,7 @@ import { closeDatabasePools, createDatabasePools } from './database.js'
 import { MachineRepository } from './repositories/machine-repository.js'
 import { MachineTypeRepository } from './repositories/machine-type-repository.js'
 import { ScadaRepository } from './repositories/scada-repository.js'
+import { ProductionAnalyticsRepository } from './repositories/production-analytics.js'
 
 const pools = createDatabasePools(config)
 const app = await buildApp({
@@ -12,6 +13,7 @@ const app = await buildApp({
   machineRepository: new MachineRepository(pools.scada),
   machineTypeRepository: new MachineTypeRepository(pools.scada),
   scadaRepository: new ScadaRepository(pools.scada),
+  productionAnalyticsRepository: new ProductionAnalyticsRepository(pools.scada),
 })
 
 const shutdown = async (signal: string): Promise<void> => {

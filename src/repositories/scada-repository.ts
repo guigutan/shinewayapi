@@ -107,6 +107,7 @@ export class ScadaRepository implements ScadaRepositoryContract {
         OrderBy: row.OrderBy,
         trCount: row.trCount,
         tdCount: row.tdCount,
+        rowIndex: row.rowIndex,
         colIndex: row.colIndex,
         tempItem: row.tempItem,
         tempOneToMany: row.tempOneToMany,
@@ -139,7 +140,7 @@ export class ScadaRepository implements ScadaRepositoryContract {
   public async getTotalProduction(startScadaNo: number, endScadaNo: number, area: string): Promise<number> {
     const [rows] = await this.pool.execute<TotalRow[]>(
       `SELECT COALESCE(SUM(s.WkcntrSum), 0) AS total
-         FROM t_scadadata AS s
+         FROM t_scadadata AS s FORCE INDEX (idx_scadano_area_hour)
          INNER JOIN t_machine AS m ON m.MachineID = s.MachineID
         WHERE s.ScadaNO >= ?
           AND s.ScadaNO < ?
@@ -158,7 +159,7 @@ export class ScadaRepository implements ScadaRepositoryContract {
          COALESCE(SUM(CASE WHEN s.ScadaNO >= ? AND s.ScadaNO < ? THEN s.WkcntrSum ELSE 0 END), 0) AS today,
          COALESCE(SUM(CASE WHEN s.ScadaNO >= ? AND s.ScadaNO < ? THEN s.WkcntrSum ELSE 0 END), 0) AS last,
          COALESCE(SUM(CASE WHEN s.ScadaNO >= ? AND s.ScadaNO < ? THEN s.WkcntrSum ELSE 0 END), 0) AS current
-       FROM t_scadadata AS s
+       FROM t_scadadata AS s FORCE INDEX (idx_scadano_area_hour)
        INNER JOIN t_machine AS m ON m.MachineID = s.MachineID
        WHERE s.ScadaNO >= ?
          AND s.ScadaNO < ?

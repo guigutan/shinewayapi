@@ -16,6 +16,7 @@ export interface Machine {
   OrderBy: number | null
   trCount: number | null
   tdCount: number | null
+  rowIndex: number | null
   colIndex: number | null
   tempItem: string | null
   tempOneToMany: number

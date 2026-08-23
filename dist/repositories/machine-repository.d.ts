@@ -24,6 +24,7 @@ export interface MachineMutation {
     OrderBy: number;
     trCount: number;
     tdCount: number;
+    rowIndex: number;
     colIndex: number;
     tempItem: string | null;
     tempOneToMany: number;
@@ -47,5 +48,6 @@ export declare class MachineRepository implements MachineRepositoryContract {
     findById(machineId: number): Promise<Machine | null>;
     create(input: MachineMutation): Promise<Machine>;
     update(machineId: number, input: MachineMutation): Promise<Machine | null>;
+    private assertLayoutPosition;
     deactivate(machineId: number, operator: string): Promise<boolean>;
 }

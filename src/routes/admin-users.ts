@@ -1,18 +1,24 @@
 import type { FastifyPluginAsync } from 'fastify'
 import type { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
+import type sql from 'mssql'
 import { z } from 'zod'
 import { currentUser, hashPassword, requireAuth } from '../auth.js'
 
-const modules=['dashboard','machines','machine-types','collection','attendance','reports','users','departments','settings'] as const
+const modules=['dashboard','machines','machine-types','products','schedules','collection','attendance','reports','users','departments','settings'] as const
 const id=z.object({id:z.coerce.number().int().positive()})
 const permission=async(pool:Pool,userId:number,key:string,edit=false)=>{
   const [r]=await pool.execute<RowDataPacket[]>('SELECT CanView,CanEdit FROM t_module_permission WHERE UserID=? AND ModuleKey=?',[userId,key]);return edit?Boolean(r[0]?.['CanEdit']):Boolean(r[0]?.['CanView'])
 }
 const guard=(pool:Pool,key:string,edit=false)=>async(req:any,reply:any)=>{await requireAuth(pool)(req,reply);if(reply.sent)return;if(!await permission(pool,currentUser(req).UserID,key,edit))return reply.status(403).send({error:'没有该模块权限'})}
+const guardUserSync=(pool:Pool)=>async(req:any,reply:any)=>{await requireAuth(pool)(req,reply);if(reply.sent)return;const userId=currentUser(req).UserID;if(!await permission(pool,userId,'users',true)&&!await permission(pool,userId,'attendance',true))return reply.status(403).send({error:'没有同步 OA 用户的权限'})}
 const userBody=z.object({UserNO:z.string().trim().min(1).max(50),UserName:z.string().trim().min(1).max(100),DepartmentID:z.number().int().positive().nullable(),Sex:z.string().max(20).nullable().optional(),ProfessionalTitle:z.string().max(100).nullable().optional(),Position:z.string().max(100).nullable().optional(),WageGrade:z.string().max(50).nullable().optional(),Status:z.number().int().min(0).max(1),HireDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),HrNumber:z.string().max(50).nullable().optional()})
 const importedUser=z.object({UserNO:z.string().trim().min(1).max(50),UserName:z.string().trim().min(1).max(100),DepartmentName:z.string().trim().max(100).default(''),Sex:z.string().trim().max(20).default(''),ProfessionalTitle:z.string().trim().max(100).default(''),Position:z.string().trim().max(100).default(''),WageGrade:z.string().trim().max(50).default(''),Status:z.coerce.number().int().min(0).max(1).default(1),HireDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).default('1900-01-01'),HrNumber:z.string().trim().max(50).default('')})
 
-export const adminUserRoutes:FastifyPluginAsync<{pool:Pool}>=async(app,{pool})=>{
+interface OaUserRow { UserNO:string|null;UserName:string|null;DepartmentName:string|null;Sex:string|null;ProfessionalTitle:string|null;Position:string|null;WageGrade:string|null;OaStatus:number|null;HireDate:string|null;StartDate:string|null;HrNumber:string|null }
+const value=(input:unknown)=>String(input??'').trim()
+const dateValue=(primary:unknown,fallback:unknown)=>{const candidate=value(primary)||value(fallback);return /^\d{4}-\d{2}-\d{2}$/.test(candidate)?candidate:'1900-01-01'}
+
+export const adminUserRoutes:FastifyPluginAsync<{pool:Pool;oaPool:sql.ConnectionPool}>=async(app,{pool,oaPool})=>{
   app.get('/departments',{preHandler:guard(pool,'departments')},async()=>{const [rows]=await pool.query('SELECT d.ID,d.DepartmentName,COUNT(u.UserID) UserCount FROM t_department d LEFT JOIN t_user u ON u.DepartmentID=d.ID GROUP BY d.ID,d.DepartmentName ORDER BY d.ID');return {data:rows}})
   app.post('/departments',{preHandler:guard(pool,'departments',true)},async(req,reply)=>{const b=z.object({DepartmentName:z.string().trim().min(1).max(100)}).parse(req.body);const [r]=await pool.execute<ResultSetHeader>('INSERT INTO t_department(DepartmentName) VALUES(?)',[b.DepartmentName]);return reply.status(201).send({data:{ID:r.insertId,...b}})})
   app.put('/departments/:id',{preHandler:guard(pool,'departments',true)},async(req)=>{const p=id.parse(req.params),b=z.object({DepartmentName:z.string().trim().min(1).max(100)}).parse(req.body);await pool.execute('UPDATE t_department SET DepartmentName=? WHERE ID=?',[b.DepartmentName,p.id]);return {data:{ID:p.id,...b}}})
@@ -31,6 +37,41 @@ export const adminUserRoutes:FastifyPluginAsync<{pool:Pool}>=async(app,{pool})=>
         if(existing.length){await connection.execute('UPDATE t_user SET UserName=?,DepartmentID=?,Sex=?,ProfessionalTitle=?,Position=?,WageGrade=?,Status=?,HireDate=?,HrNumber=COALESCE(NULLIF(?,\'\'),HrNumber) WHERE UserNO=?',[row.UserName,departmentId,row.Sex||null,row.ProfessionalTitle||null,row.Position||null,row.WageGrade||null,row.Status,row.HireDate,row.HrNumber,row.UserNO]);updated++}
         else{const [result]=await connection.execute<ResultSetHeader>('INSERT INTO t_user(UserNO,UserName,Password,DepartmentID,Sex,ProfessionalTitle,Position,WageGrade,Status,HireDate,HrNumber) VALUES(?,?,?,?,?,?,?,?,?,?,?)',[row.UserNO,row.UserName,hashPassword('Aa123456'),departmentId,row.Sex||null,row.ProfessionalTitle||null,row.Position||null,row.WageGrade||null,row.Status,row.HireDate,row.HrNumber||null]);for(const key of ['attendance','reports'])await connection.execute('INSERT INTO t_module_permission(UserID,ModuleKey,CanView,CanEdit) VALUES(?,?,1,0)',[result.insertId,key]);inserted++}
       }await connection.commit();return {data:{total:body.rows.length,inserted,updated}}
+    }catch(error){await connection.rollback();throw error}finally{connection.release()}
+  })
+  app.post('/users/sync-oa',{preHandler:guardUserSync(pool)},async()=>{
+    if(!oaPool.connected)await oaPool.connect()
+    const oaResult=await oaPool.request().query<OaUserRow>(`
+      SELECT r.workcode AS UserNO,r.lastname AS UserName,d.departmentname AS DepartmentName,
+        r.sex AS Sex,jc.name AS ProfessionalTitle,jt.jobtitlename AS Position,
+        custom.field31 AS WageGrade,r.status AS OaStatus,r.companystartdate AS HireDate,
+        r.startdate AS StartDate,custom.field22 AS HrNumber
+      FROM HrmResource r
+      LEFT JOIN HrmDepartment d ON d.id=r.departmentid
+      LEFT JOIN HrmJobTitles jt ON jt.id=r.jobtitle
+      LEFT JOIN HrmJobCall jc ON jc.id=r.jobcall
+      OUTER APPLY (SELECT TOP 1 field22,field31 FROM cus_fielddata c WHERE c.id=r.id AND c.scope='HrmCustomFieldByInfoType' AND c.scopeid=-1) custom
+      WHERE NULLIF(LTRIM(RTRIM(r.workcode)),'') IS NOT NULL
+    `)
+    const connection=await pool.getConnection();let inserted=0,updated=0,skippedInactive=0,skippedInvalid=0
+    try{await connection.beginTransaction()
+      const [existingUsers]=await connection.query<RowDataPacket[]>('SELECT UserID,UserNO FROM t_user')
+      const userIds=new Map(existingUsers.map(row=>[value(row['UserNO']),Number(row['UserID'])]))
+      const [existingDepartments]=await connection.query<RowDataPacket[]>('SELECT ID,DepartmentName FROM t_department')
+      const departmentIds=new Map(existingDepartments.map(row=>[value(row['DepartmentName']),Number(row['ID'])]))
+      const seen=new Set<string>()
+      for(const row of oaResult.recordset){const userNO=value(row.UserNO),userName=value(row.UserName);if(!userNO||!userName||seen.has(userNO)){skippedInvalid++;continue}seen.add(userNO)
+        const oaStatus=Number(row.OaStatus),status=Number.isFinite(oaStatus)&&oaStatus<4?1:0
+        const existingId=userIds.get(userNO)
+        if(!existingId&&!status){skippedInactive++;continue}
+        const departmentName=value(row.DepartmentName);let departmentId:number|null=null
+        if(departmentName){departmentId=departmentIds.get(departmentName)??null;if(!departmentId){const [result]=await connection.execute<ResultSetHeader>('INSERT INTO t_department(DepartmentName) VALUES(?)',[departmentName]);departmentId=result.insertId;departmentIds.set(departmentName,departmentId)}}
+        const sex=value(row.Sex)==='0'?'男':value(row.Sex)==='1'?'女':value(row.Sex)
+        if(existingId){await connection.execute('UPDATE t_user SET UserName=?,DepartmentID=?,Sex=?,ProfessionalTitle=?,Position=?,WageGrade=?,Status=?,HireDate=?,HrNumber=COALESCE(NULLIF(?,\'\'),HrNumber) WHERE UserNO=?',[userName,departmentId,sex||null,value(row.ProfessionalTitle)||null,value(row.Position)||null,value(row.WageGrade)||null,status,dateValue(row.HireDate,row.StartDate),value(row.HrNumber),userNO]);updated++;continue}
+        const [result]=await connection.execute<ResultSetHeader>('INSERT INTO t_user(UserNO,UserName,Password,DepartmentID,Sex,ProfessionalTitle,Position,WageGrade,Status,HireDate,HrNumber) VALUES(?,?,?,?,?,?,?,?,?,?,?)',[userNO,userName,hashPassword('Aa123456'),departmentId,sex||null,value(row.ProfessionalTitle)||null,value(row.Position)||null,value(row.WageGrade)||null,status,dateValue(row.HireDate,row.StartDate),value(row.HrNumber)||null])
+        for(const key of ['attendance','reports'])await connection.execute('INSERT INTO t_module_permission(UserID,ModuleKey,CanView,CanEdit) VALUES(?,?,1,0)',[result.insertId,key]);userIds.set(userNO,result.insertId);inserted++
+      }
+      await connection.commit();return {data:{total:oaResult.recordset.length,inserted,updated,skippedInactive,skippedInvalid}}
     }catch(error){await connection.rollback();throw error}finally{connection.release()}
   })
   app.post('/users/import-fingerprints',{preHandler:guard(pool,'users',true)},async(req)=>{

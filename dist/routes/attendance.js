@@ -9,6 +9,42 @@ const filtersSchema = z.object({
     pageSize: z.coerce.number().int().min(10).max(5000).default(20),
 }).refine((value) => value.startDate <= value.endDate, { message: '开始日期不能晚于结束日期' });
 export const attendanceRoutes = async (app, { corePool, attendancePool }) => {
+    app.get('/unmatched-fingerprints', async () => {
+        const [[rangeRows], [summaryRows], [userRows]] = await Promise.all([
+            attendancePool.query(`
+        SELECT DATE_FORMAT(DATE_SUB(NOW(), INTERVAL 1 MONTH), '%Y-%m-%d %H:%i:%s') AS startTime,
+               DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i:%s') AS endTime`),
+            attendancePool.query(`
+        SELECT TRIM(HrNumber) AS hrNumber, COUNT(*) AS punchCount,
+               MIN(LogTime) AS firstPunchTime, MAX(LogTime) AS lastPunchTime
+        FROM t_attendance
+        WHERE LogTime >= DATE_SUB(NOW(), INTERVAL 1 MONTH)
+          AND HrNumber IS NOT NULL AND TRIM(HrNumber) <> ''
+        GROUP BY TRIM(HrNumber)
+        ORDER BY lastPunchTime DESC`),
+            corePool.query(`
+        SELECT DISTINCT TRIM(HrNumber) AS hrNumber
+        FROM t_user
+        WHERE HrNumber IS NOT NULL AND TRIM(HrNumber) <> ''`),
+        ]);
+        const maintained = new Set(userRows.map(row => String(row['hrNumber'])));
+        const data = summaryRows
+            .filter(row => !maintained.has(String(row['hrNumber'])))
+            .map(row => ({
+            hrNumber: String(row['hrNumber']),
+            punchCount: Number(row['punchCount']),
+            firstPunchTime: String(row['firstPunchTime']),
+            lastPunchTime: String(row['lastPunchTime']),
+        }));
+        return {
+            data,
+            meta: {
+                startTime: String(rangeRows[0]?.['startTime'] ?? ''),
+                endTime: String(rangeRows[0]?.['endTime'] ?? ''),
+                total: data.length,
+            },
+        };
+    });
     app.get('/', async (request) => {
         const filters = filtersSchema.parse(request.query);
         let allowedHrNumbers = filters.hrNumber ? [filters.hrNumber] : null;

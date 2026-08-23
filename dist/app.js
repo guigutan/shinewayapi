@@ -9,6 +9,7 @@ import { authRoutes } from './routes/auth.js';
 import { adminUserRoutes } from './routes/admin-users.js';
 import { reportRoutes } from './routes/reports.js';
 import { attendanceRoutes } from './routes/attendance.js';
+import { productionPlanningRoutes } from './routes/production-planning.js';
 import { getAuthUser } from './auth.js';
 const isZodValidationError = (error) => (error instanceof ZodError
     || (typeof error === 'object'
@@ -69,8 +70,11 @@ export const buildApp = async (options) => {
             });
         }
         const databaseErrorCode = getDatabaseErrorCode(error);
+        if (databaseErrorCode === 'LAYOUT_POSITION_INVALID' || databaseErrorCode === 'LAYOUT_POSITION_DUPLICATE') {
+            return reply.status(409).send({ error: error instanceof Error ? error.message : '机台分布图位置无效' });
+        }
         if (databaseErrorCode === 'ER_DUP_ENTRY') {
-            return reply.status(409).send({ error: '机台编号或 MAC 地址已存在' });
+            return reply.status(409).send({ error: '编号、地址或同一时刻的排产记录已存在' });
         }
         app.log.error(error);
         return reply.status(500).send({ error: '服务器内部错误' });
@@ -78,9 +82,11 @@ export const buildApp = async (options) => {
     await app.register(scadaRoutes, {
         prefix: '/api/scada',
         repository: options.scadaRepository,
+        ...(options.productionAnalyticsRepository ? { analyticsRepository: options.productionAnalyticsRepository } : {}),
     });
     await app.register(authRoutes, { prefix: '/api/auth', pool: options.pools.core });
-    await app.register(adminUserRoutes, { prefix: '/api/admin', pool: options.pools.core });
+    await app.register(adminUserRoutes, { prefix: '/api/admin', pool: options.pools.core, oaPool: options.pools.oa });
+    await app.register(productionPlanningRoutes, { prefix: '/api/admin/planning', corePool: options.pools.core, scadaPool: options.pools.scada });
     await app.register(reportRoutes, { prefix: '/api/reports', oaPool: options.pools.oa });
     await app.register(attendanceRoutes, { prefix: '/api/attendance', corePool: options.pools.core, attendancePool: options.pools.attendance });
     await app.register(machineRoutes, {

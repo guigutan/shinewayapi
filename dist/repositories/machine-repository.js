@@ -1,6 +1,6 @@
 const machineColumns = `MachineID, MachineNO, ShortName, FullName, Brand, Model,
   Detail, Area, Stype, OutDate, Status, MacAddr, IpAddr, PortNum, OrderBy,
-  trCount, tdCount, colIndex, tempItem, tempOneToMany,
+  trCount, tdCount, rowIndex, colIndex, tempItem, tempOneToMany,
   CreateUser, CreateTime, UpdateUser, UpdateTime`;
 const mutationValues = (input) => [
     input.MachineNO,
@@ -19,6 +19,7 @@ const mutationValues = (input) => [
     input.OrderBy,
     input.trCount,
     input.tdCount,
+    input.rowIndex,
     input.colIndex,
     input.tempItem,
     input.tempOneToMany,
@@ -59,26 +60,49 @@ export class MachineRepository {
         return rows[0] ?? null;
     }
     async create(input) {
+        await this.assertLayoutPosition(input);
         const [result] = await this.pool.execute(`INSERT INTO t_machine (
          MachineNO, ShortName, FullName, Brand, Model, Detail, Area, Stype,
          OutDate, Status, MacAddr, IpAddr, PortNum, OrderBy, trCount, tdCount,
-         colIndex, tempItem, tempOneToMany, CreateUser, UpdateUser
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [...mutationValues(input), input.operator, input.operator]);
+         rowIndex, colIndex, tempItem, tempOneToMany, CreateUser, UpdateUser
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [...mutationValues(input), input.operator, input.operator]);
+        if (input.trCount > 0 && input.tdCount > 0) {
+            await this.pool.execute('UPDATE t_machine SET trCount=?,tdCount=? WHERE Area=? AND Status=1 AND MachineID<>?', [input.trCount, input.tdCount, input.Area, result.insertId]);
+        }
         const machine = await this.findById(result.insertId);
         if (!machine)
             throw new Error('Created machine could not be loaded');
         return machine;
     }
     async update(machineId, input) {
+        await this.assertLayoutPosition(input, machineId);
         const [result] = await this.pool.execute(`UPDATE t_machine SET
          MachineNO = ?, ShortName = ?, FullName = ?, Brand = ?, Model = ?,
          Detail = ?, Area = ?, Stype = ?, OutDate = ?, Status = ?, MacAddr = ?,
          IpAddr = ?, PortNum = ?, OrderBy = ?, trCount = ?, tdCount = ?,
-         colIndex = ?, tempItem = ?, tempOneToMany = ?, UpdateUser = ?
+         rowIndex = ?, colIndex = ?, tempItem = ?, tempOneToMany = ?, UpdateUser = ?
        WHERE MachineID = ?`, [...mutationValues(input), input.operator, machineId]);
         if (result.affectedRows === 0)
             return null;
+        if (input.trCount > 0 && input.tdCount > 0) {
+            await this.pool.execute('UPDATE t_machine SET trCount=?,tdCount=? WHERE Area=? AND Status=1 AND MachineID<>?', [input.trCount, input.tdCount, input.Area, machineId]);
+        }
         return this.findById(machineId);
+    }
+    async assertLayoutPosition(input, machineId = 0) {
+        if (input.rowIndex > input.trCount || input.colIndex > input.tdCount) {
+            const error = new Error('机台所在行或所在列超出分布图范围');
+            error.code = 'LAYOUT_POSITION_INVALID';
+            throw error;
+        }
+        if (input.rowIndex === 0 || input.colIndex === 0)
+            return;
+        const [rows] = await this.pool.execute('SELECT MachineNO FROM t_machine WHERE Area=? AND rowIndex=? AND colIndex=? AND Status=1 AND MachineID<>? LIMIT 1', [input.Area, input.rowIndex, input.colIndex, machineId]);
+        if (rows[0]) {
+            const error = new Error(`该位置已被机台 ${String(rows[0]['MachineNO'])} 使用`);
+            error.code = 'LAYOUT_POSITION_DUPLICATE';
+            throw error;
+        }
     }
     async deactivate(machineId, operator) {
         const [result] = await this.pool.execute('UPDATE t_machine SET Status = 0, UpdateUser = ? WHERE MachineID = ?', [operator, machineId]);

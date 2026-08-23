@@ -39,11 +39,14 @@ export const reportQueries = {
     WHERE ISNULL(wrb.deleted,0)=0 AND m.ksrq<=@endDate AND m.jsrq>=@startDate`,
     'sign-card': `SELECT ${common}, d.detail_signdate AS signDate,NULLIF(RTRIM(d.detail_scheduletime),'') AS scheduleTime,
     NULLIF(RTRIM(d.detail_signtime),'') AS signTime,NULLIF(RTRIM(d.detail_atteStatus),'') AS attendanceStatus,
-    CAST(d.ycyy AS nvarchar(max)) AS reason,d.dqjd AS currentStage
-    FROM formtable_main_7 m LEFT JOIN formtable_main_7_dt1 d ON d.mainid=m.id
+    signCategory.selectname AS signCategory,makeupType.selectname AS makeupType,
+    CAST(m.ycyy AS nvarchar(max)) AS reason,d.dqjd AS currentStage
+    FROM formtable_main_7 m JOIN formtable_main_7_dt1 d ON d.mainid=m.id
     JOIN workflow_requestbase wrb ON wrb.requestid=m.requestId LEFT JOIN workflow_nodebase wnb ON wnb.id=wrb.currentnodeid
-    LEFT JOIN HrmResource hr ON hr.id=COALESCE(d.mxbxm,m.resourceId)
-    WHERE ISNULL(wrb.deleted,0)=0 AND COALESCE(d.detail_signdate,m.fromDate)>=@startDate AND COALESCE(d.detail_signdate,m.fromDate)<=@endDate`,
+    LEFT JOIN HrmResource hr ON hr.id=d.mxbxm
+    LEFT JOIN workflow_selectitem signCategory ON signCategory.fieldid=5991 AND signCategory.selectvalue=d.qklb
+    LEFT JOIN workflow_selectitem makeupType ON makeupType.fieldid=5878 AND makeupType.selectvalue=d.detail_signtype
+    WHERE ISNULL(wrb.deleted,0)=0 AND d.detail_signdate>=@startDate AND d.detail_signdate<=@endDate`,
 };
 export const reportRoutes = async (app, { oaPool }) => {
     app.get('/', async (request) => {

@@ -23,6 +23,7 @@ const machine = {
   OrderBy: 1,
   trCount: 0,
   tdCount: 0,
+  rowIndex: 0,
   colIndex: 0,
   tempItem: null,
   tempOneToMany: 1,
