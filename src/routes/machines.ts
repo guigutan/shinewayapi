@@ -36,8 +36,6 @@ const machinePayloadSchema = z.object({
     message: '端口号必须在 1 到 65535 之间',
   }),
   OrderBy: z.number().int().default(0),
-  trCount: z.number().int().min(0).default(0),
-  tdCount: z.number().int().min(0).default(0),
   rowIndex: z.number().int().min(0).default(0),
   colIndex: z.number().int().min(0).default(0),
   tempItem: nullableText(255),

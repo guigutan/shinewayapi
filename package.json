@@ -12,7 +12,11 @@
     "start": "node dist/server.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "migrate:machine-types": "node scripts/migrate-machine-types.mjs"
+    "migrate:machine-types": "node scripts/migrate-machine-types.mjs",
+    "migrate:qr-quality": "node scripts/migrate-qr-quality.mjs",
+    "migrate:customer-part-no": "node scripts/migrate-customer-part-no.mjs",
+    "migrate:area-table": "node scripts/migrate-area-table.mjs",
+    "migrate:area-empty-cell": "node scripts/migrate-area-empty-cell.mjs"
   },
   "dependencies": {
     "@fastify/cors": "^11.3.0",

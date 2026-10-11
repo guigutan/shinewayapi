@@ -24,6 +24,10 @@ export interface Machine {
   CreateTime: string
   UpdateUser: string | null
   UpdateTime: string
+  GapX?: number | null
+  GapY?: number | null
+  EmptyRowHeight?: number | null
+  EmptyColWidth?: number | null
   MachineTypeIconUrl?: string | null
 }
 

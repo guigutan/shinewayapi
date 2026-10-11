@@ -24,8 +24,6 @@ export interface MachineMutation {
   IpAddr: string | null
   PortNum: number | null
   OrderBy: number
-  trCount: number
-  tdCount: number
   rowIndex: number
   colIndex: number
   tempItem: string | null
@@ -72,8 +70,6 @@ const mutationValues = (input: MachineMutation): Array<string | number | null> =
   input.IpAddr,
   input.PortNum,
   input.OrderBy,
-  input.trCount,
-  input.tdCount,
   input.rowIndex,
   input.colIndex,
   input.tempItem,
@@ -136,17 +132,11 @@ export class MachineRepository implements MachineRepositoryContract {
     const [result] = await this.pool.execute<ResultSetHeader>(
       `INSERT INTO t_machine (
          MachineNO, ShortName, FullName, Brand, Model, Detail, Area, Stype,
-         OutDate, Status, MacAddr, IpAddr, PortNum, OrderBy, trCount, tdCount,
+         OutDate, Status, MacAddr, IpAddr, PortNum, OrderBy,
          rowIndex, colIndex, tempItem, tempOneToMany, CreateUser, UpdateUser
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [...mutationValues(input), input.operator, input.operator],
     )
-    if (input.trCount > 0 && input.tdCount > 0) {
-      await this.pool.execute(
-        'UPDATE t_machine SET trCount=?,tdCount=? WHERE Area=? AND Status=1 AND MachineID<>?',
-        [input.trCount, input.tdCount, input.Area, result.insertId],
-      )
-    }
     const machine = await this.findById(result.insertId)
     if (!machine) throw new Error('Created machine could not be loaded')
     return machine
@@ -158,24 +148,30 @@ export class MachineRepository implements MachineRepositoryContract {
       `UPDATE t_machine SET
          MachineNO = ?, ShortName = ?, FullName = ?, Brand = ?, Model = ?,
          Detail = ?, Area = ?, Stype = ?, OutDate = ?, Status = ?, MacAddr = ?,
-         IpAddr = ?, PortNum = ?, OrderBy = ?, trCount = ?, tdCount = ?,
+         IpAddr = ?, PortNum = ?, OrderBy = ?,
          rowIndex = ?, colIndex = ?, tempItem = ?, tempOneToMany = ?, UpdateUser = ?
        WHERE MachineID = ?`,
       [...mutationValues(input), input.operator, machineId],
     )
     if (result.affectedRows === 0) return null
-    if (input.trCount > 0 && input.tdCount > 0) {
-      await this.pool.execute(
-        'UPDATE t_machine SET trCount=?,tdCount=? WHERE Area=? AND Status=1 AND MachineID<>?',
-        [input.trCount, input.tdCount, input.Area, machineId],
-      )
-    }
     return this.findById(machineId)
   }
 
   private async assertLayoutPosition(input: MachineMutation, machineId = 0): Promise<void> {
-    if (input.rowIndex > input.trCount || input.colIndex > input.tdCount) {
-      const error = new Error('机台所在行或所在列超出分布图范围') as Error & { code: string }
+    const [areaRows] = await this.pool.execute<RowDataPacket[]>(
+      'SELECT MapRows, MapCols FROM t_area WHERE AreaName = ? AND Status = 1 LIMIT 1',
+      [input.Area],
+    )
+    const area = areaRows[0]
+    if (!area) {
+      const error = new Error(`区域“${input.Area}”不存在或已停用，请先在区域管理中创建`) as Error & { code: string }
+      error.code = 'LAYOUT_POSITION_INVALID'
+      throw error
+    }
+    const mapRows = Number(area['MapRows'] ?? 0)
+    const mapCols = Number(area['MapCols'] ?? 0)
+    if ((mapRows > 0 && input.rowIndex > mapRows) || (mapCols > 0 && input.colIndex > mapCols)) {
+      const error = new Error('机台所在行或所在列超出该区域分布图范围') as Error & { code: string }
       error.code = 'LAYOUT_POSITION_INVALID'
       throw error
     }

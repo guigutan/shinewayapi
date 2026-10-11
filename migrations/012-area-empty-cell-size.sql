@@ -1,0 +1,4 @@
+-- 012: 区域表增加空行/空列压扁尺寸
+ALTER TABLE t_area
+  ADD COLUMN IF NOT EXISTS EmptyRowHeight INT NOT NULL DEFAULT 24 COMMENT '空行压扁高度(px)' AFTER GapY,
+  ADD COLUMN IF NOT EXISTS EmptyColWidth INT NOT NULL DEFAULT 24 COMMENT '空列压扁宽度(px)' AFTER EmptyRowHeight;

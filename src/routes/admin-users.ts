@@ -4,7 +4,7 @@ import type sql from 'mssql'
 import { z } from 'zod'
 import { currentUser, hashPassword, requireAuth } from '../auth.js'
 
-const modules=['dashboard','machines','machine-types','products','schedules','collection','attendance','reports','users','departments','settings'] as const
+const modules=['dashboard','machines','machine-types','products','schedules','qr-quality','collection','attendance','reports','users','departments','settings'] as const
 const id=z.object({id:z.coerce.number().int().positive()})
 const permission=async(pool:Pool,userId:number,key:string,edit=false)=>{
   const [r]=await pool.execute<RowDataPacket[]>('SELECT CanView,CanEdit FROM t_module_permission WHERE UserID=? AND ModuleKey=?',[userId,key]);return edit?Boolean(r[0]?.['CanEdit']):Boolean(r[0]?.['CanView'])

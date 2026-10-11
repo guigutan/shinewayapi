@@ -50,7 +50,12 @@ describe('Machine admin API', () => {
       getTotalProduction: vi.fn().mockResolvedValue(0),
       getHourlyProduction: vi.fn().mockResolvedValue([]),
     }
-    const pool = { query: vi.fn().mockResolvedValue([[]]) }
+    const pool = {
+      query: vi.fn().mockResolvedValue([[]]),
+      execute: vi.fn(async (sql: string) => sql.includes('t_auth_session')
+        ? [[{ UserID: 1, UserNO: 'admin', UserName: '管理员' }]]
+        : [[{ CanView: 1, CanEdit: 1 }]]),
+    }
     app = await buildApp({
       corsOrigins: ['http://localhost:5174'],
       pools: { core: pool, scada: pool } as unknown as DatabasePools,
@@ -66,6 +71,7 @@ describe('Machine admin API', () => {
     const response = await app.inject({
       method: 'GET',
       url: '/api/admin/machines?page=1&pageSize=20&status=1',
+      headers: { authorization: 'Bearer test' },
     })
     expect(response.statusCode).toBe(200)
     expect(response.json().meta.total).toBe(1)
@@ -75,6 +81,7 @@ describe('Machine admin API', () => {
     const response = await app.inject({
       method: 'POST',
       url: '/api/admin/machines',
+      headers: { authorization: 'Bearer test' },
       payload: { MachineNO: 'CNC-001', Area: '一楼', Stype: 'CNC' },
     })
     expect(response.statusCode, response.body).toBe(201)
@@ -85,6 +92,7 @@ describe('Machine admin API', () => {
     const response = await app.inject({
       method: 'DELETE',
       url: '/api/admin/machines/1',
+      headers: { authorization: 'Bearer test' },
       payload: { operator: 'shinewayit' },
     })
     expect(response.statusCode).toBe(204)

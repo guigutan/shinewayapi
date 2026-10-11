@@ -13,6 +13,8 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev
 COPY --from=build /app/dist ./dist
+COPY scripts ./scripts
+COPY migrations ./migrations
 EXPOSE 7003
 
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
