@@ -3,6 +3,7 @@ import helmet from '@fastify/helmet';
 import Fastify, {} from 'fastify';
 import { ZodError } from 'zod';
 import { machineRoutes } from './routes/machines.js';
+import { areaRoutes } from './routes/areas.js';
 import { machineTypeRoutes } from './routes/machine-types.js';
 import { scadaRoutes } from './routes/scada.js';
 import { authRoutes } from './routes/auth.js';
@@ -10,6 +11,7 @@ import { adminUserRoutes } from './routes/admin-users.js';
 import { reportRoutes } from './routes/reports.js';
 import { attendanceRoutes } from './routes/attendance.js';
 import { productionPlanningRoutes } from './routes/production-planning.js';
+import { qrQualityRoutes } from './routes/qr-quality.js';
 import { getAuthUser } from './auth.js';
 const isZodValidationError = (error) => (error instanceof ZodError
     || (typeof error === 'object'
@@ -87,12 +89,19 @@ export const buildApp = async (options) => {
     await app.register(authRoutes, { prefix: '/api/auth', pool: options.pools.core });
     await app.register(adminUserRoutes, { prefix: '/api/admin', pool: options.pools.core, oaPool: options.pools.oa });
     await app.register(productionPlanningRoutes, { prefix: '/api/admin/planning', corePool: options.pools.core, scadaPool: options.pools.scada });
+    await app.register(qrQualityRoutes, { prefix: '/api', corePool: options.pools.core, scadaPool: options.pools.scada });
     await app.register(reportRoutes, { prefix: '/api/reports', oaPool: options.pools.oa });
     await app.register(attendanceRoutes, { prefix: '/api/attendance', corePool: options.pools.core, attendancePool: options.pools.attendance });
     await app.register(machineRoutes, {
         prefix: '/api/admin/machines',
         repository: options.machineRepository,
     });
+    if (options.areaRepository) {
+        await app.register(areaRoutes, {
+            prefix: '/api/admin/areas',
+            areaRepository: options.areaRepository,
+        });
+    }
     if (options.machineTypeRepository) {
         await app.register(machineTypeRoutes, {
             prefix: '/api/machine-types',

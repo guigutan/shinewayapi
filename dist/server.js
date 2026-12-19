@@ -2,6 +2,7 @@ import { buildApp } from './app.js';
 import { config } from './config.js';
 import { closeDatabasePools, createDatabasePools } from './database.js';
 import { MachineRepository } from './repositories/machine-repository.js';
+import { AreaRepository } from './repositories/area-repository.js';
 import { MachineTypeRepository } from './repositories/machine-type-repository.js';
 import { ScadaRepository } from './repositories/scada-repository.js';
 import { ProductionAnalyticsRepository } from './repositories/production-analytics.js';
@@ -10,6 +11,7 @@ const app = await buildApp({
     corsOrigins: config.corsOrigins,
     pools,
     machineRepository: new MachineRepository(pools.scada),
+    areaRepository: new AreaRepository(pools.scada),
     machineTypeRepository: new MachineTypeRepository(pools.scada),
     scadaRepository: new ScadaRepository(pools.scada),
     productionAnalyticsRepository: new ProductionAnalyticsRepository(pools.scada),

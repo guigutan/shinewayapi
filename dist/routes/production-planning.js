@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { currentUser, requireAuth } from '../auth.js';
 const nullableText = (max) => z.string().trim().max(max).nullable().optional().transform(v => v || null);
-const productBody = z.object({ ProductCode: z.string().trim().min(1).max(80), ProductName: z.string().trim().min(1).max(160), ShortName: nullableText(80), Specification: nullableText(200), CycleSeconds: z.coerce.number().positive().max(86400), Cavities: z.coerce.number().int().positive().max(10000).default(1), Status: z.coerce.number().int().min(0).max(1).default(1) });
+const productBody = z.object({ ProductCode: z.string().trim().min(1).max(80), ProductName: z.string().trim().min(1).max(160), ShortName: nullableText(80), CustomerPartNo: nullableText(80), Specification: nullableText(200), CycleSeconds: z.coerce.number().positive().max(86400), Cavities: z.coerce.number().int().positive().max(10000).default(1), Status: z.coerce.number().int().min(0).max(1).default(1) });
 const scheduleBody = z.object({ MachineID: z.coerce.number().int().positive(), ProductID: z.coerce.number().int().positive().nullable(), StartTime: z.string().regex(/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/), Note: nullableText(255) });
 const importedSchedule = z.object({ MachineNO: z.string().trim().min(1).max(50), ProductCode: nullableText(80), StartTime: z.string().regex(/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/), Note: nullableText(255) });
 const id = z.object({ id: z.coerce.number().int().positive() });
@@ -16,8 +16,8 @@ const guard = (core, key, edit = false) => async (req, reply) => { await require
     return; const [rows] = await core.execute('SELECT CanView,CanEdit FROM t_module_permission WHERE UserID=? AND ModuleKey=?', [currentUser(req).UserID, key]); const allowed = edit ? Boolean(rows[0]?.['CanEdit']) : Boolean(rows[0]?.['CanView']); if (!allowed)
     return reply.status(403).send({ error: '没有该模块权限' }); };
 export const productionPlanningRoutes = async (app, { corePool, scadaPool }) => {
-    app.get('/products', { preHandler: guard(corePool, 'products') }, async (req) => { const q = z.object({ includeInactive: z.coerce.boolean().default(true) }).parse(req.query); const [rows] = await scadaPool.execute('SELECT ProductID,ProductCode,ProductName,ShortName,Specification,CycleSeconds,Cavities,Status,CreateTime,UpdateTime FROM t_product ' + (q.includeInactive ? '' : 'WHERE Status=1 ') + 'ORDER BY Status DESC,ProductCode'); return { data: rows }; });
-    app.post('/products', { preHandler: guard(corePool, 'products', true) }, async (req, reply) => { const b = productBody.parse(req.body); const [r] = await scadaPool.execute('INSERT INTO t_product(ProductCode,ProductName,ShortName,Specification,CycleSeconds,Cavities,Status) VALUES(?,?,?,?,?,?,?)', [b.ProductCode, b.ProductName, b.ShortName, b.Specification, b.CycleSeconds, b.Cavities, b.Status]); return reply.status(201).send({ data: { ProductID: r.insertId, ...b } }); });
+    app.get('/products', { preHandler: guard(corePool, 'products') }, async (req) => { const q = z.object({ includeInactive: z.coerce.boolean().default(true) }).parse(req.query); const [rows] = await scadaPool.execute('SELECT ProductID,ProductCode,ProductName,ShortName,CustomerPartNo,Specification,CycleSeconds,Cavities,Status,CreateTime,UpdateTime FROM t_product ' + (q.includeInactive ? '' : 'WHERE Status=1 ') + 'ORDER BY Status DESC,ProductCode'); return { data: rows }; });
+    app.post('/products', { preHandler: guard(corePool, 'products', true) }, async (req, reply) => { const b = productBody.parse(req.body); const [r] = await scadaPool.execute('INSERT INTO t_product(ProductCode,ProductName,ShortName,CustomerPartNo,Specification,CycleSeconds,Cavities,Status) VALUES(?,?,?,?,?,?,?,?)', [b.ProductCode, b.ProductName, b.ShortName, b.CustomerPartNo, b.Specification, b.CycleSeconds, b.Cavities, b.Status]); return reply.status(201).send({ data: { ProductID: r.insertId, ...b } }); });
     app.post('/products/import', { preHandler: guard(corePool, 'products', true) }, async (req, reply) => {
         const body = z.object({ rows: z.array(productBody).min(1).max(5000) }).parse(req.body);
         const duplicate = duplicateIndex(body.rows.map(row => businessKey(row.ProductCode)));
@@ -31,13 +31,13 @@ export const productionPlanningRoutes = async (app, { corePool, scadaPool }) => 
             const existing = new Map(existingRows.map(row => [businessKey(String(row['ProductCode'])), Number(row['ProductID'])]));
             for (const row of body.rows) {
                 const key = businessKey(row.ProductCode), productId = existing.get(key);
-                const values = [row.ProductName, row.ShortName, row.Specification, row.CycleSeconds, row.Cavities, row.Status];
+                const values = [row.ProductName, row.ShortName, row.CustomerPartNo, row.Specification, row.CycleSeconds, row.Cavities, row.Status];
                 if (productId) {
-                    await connection.execute('UPDATE t_product SET ProductName=?,ShortName=?,Specification=?,CycleSeconds=?,Cavities=?,Status=? WHERE ProductID=?', [...values, productId]);
+                    await connection.execute('UPDATE t_product SET ProductName=?,ShortName=?,CustomerPartNo=?,Specification=?,CycleSeconds=?,Cavities=?,Status=? WHERE ProductID=?', [...values, productId]);
                     updated++;
                 }
                 else {
-                    const [result] = await connection.execute('INSERT INTO t_product(ProductCode,ProductName,ShortName,Specification,CycleSeconds,Cavities,Status) VALUES(?,?,?,?,?,?,?)', [row.ProductCode, ...values]);
+                    const [result] = await connection.execute('INSERT INTO t_product(ProductCode,ProductName,ShortName,CustomerPartNo,Specification,CycleSeconds,Cavities,Status) VALUES(?,?,?,?,?,?,?,?)', [row.ProductCode, ...values]);
                     existing.set(key, result.insertId);
                     inserted++;
                 }
@@ -53,7 +53,7 @@ export const productionPlanningRoutes = async (app, { corePool, scadaPool }) => 
             connection.release();
         }
     });
-    app.put('/products/:id', { preHandler: guard(corePool, 'products', true) }, async (req) => { const p = id.parse(req.params), b = productBody.parse(req.body); await scadaPool.execute('UPDATE t_product SET ProductCode=?,ProductName=?,ShortName=?,Specification=?,CycleSeconds=?,Cavities=?,Status=? WHERE ProductID=?', [b.ProductCode, b.ProductName, b.ShortName, b.Specification, b.CycleSeconds, b.Cavities, b.Status, p.id]); return { data: { ProductID: p.id, ...b } }; });
+    app.put('/products/:id', { preHandler: guard(corePool, 'products', true) }, async (req) => { const p = id.parse(req.params), b = productBody.parse(req.body); await scadaPool.execute('UPDATE t_product SET ProductCode=?,ProductName=?,ShortName=?,CustomerPartNo=?,Specification=?,CycleSeconds=?,Cavities=?,Status=? WHERE ProductID=?', [b.ProductCode, b.ProductName, b.ShortName, b.CustomerPartNo, b.Specification, b.CycleSeconds, b.Cavities, b.Status, p.id]); return { data: { ProductID: p.id, ...b } }; });
     app.delete('/products/:id', { preHandler: guard(corePool, 'products', true) }, async (req, reply) => { const p = id.parse(req.params); await scadaPool.execute('UPDATE t_product SET Status=0 WHERE ProductID=?', [p.id]); return reply.status(204).send(); });
     app.get('/machines', { preHandler: guard(corePool, 'schedules') }, async () => { const [rows] = await scadaPool.query('SELECT MachineID,MachineNO,ShortName,Area,Status FROM t_machine WHERE Status=1 ORDER BY Area,COALESCE(OrderBy,0),MachineNO'); return { data: rows }; });
     app.get('/schedules', { preHandler: guard(corePool, 'schedules') }, async (req) => { const q = z.object({ start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), end: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), area: z.string().trim().max(30).optional(), machineId: z.coerce.number().int().positive().optional() }).parse(req.query); const start = `${q.start} 00:00:00`, params = [`${q.end} 23:59:59`, start, start]; let where = 's.StartTime<=? AND (s.StartTime>=? OR s.StartTime=(SELECT MAX(s0.StartTime) FROM t_machine_schedule s0 WHERE s0.MachineID=s.MachineID AND s0.StartTime<?))'; if (q.area) {

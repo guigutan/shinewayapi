@@ -22,9 +22,16 @@ export class ScadaRepository {
          s.LedStatus,
          s.ItemString,
          s.OtherMsg,
-         s.CreateTime AS ScadaCreateTime
+         s.CreateTime AS ScadaCreateTime,
+         a.MapRows AS AreaMapRows,
+         a.MapCols AS AreaMapCols,
+         a.GapX AS AreaGapX,
+         a.GapY AS AreaGapY,
+         a.EmptyRowHeight AS AreaEmptyRowHeight,
+         a.EmptyColWidth AS AreaEmptyColWidth
        FROM t_machine AS m
        LEFT JOIN t_machine_type AS mt ON mt.Stype = m.Stype AND mt.Status = 1
+       LEFT JOIN t_area AS a ON a.AreaName = m.Area AND a.Status = 1
        LEFT JOIN t_scadadata AS s
          ON s.MachineID = m.MachineID
         AND s.ScadaNO = ?
@@ -48,8 +55,12 @@ export class ScadaRepository {
                 IpAddr: row.IpAddr,
                 PortNum: row.PortNum,
                 OrderBy: row.OrderBy,
-                trCount: row.trCount,
-                tdCount: row.tdCount,
+                trCount: row.AreaMapRows ?? row.trCount,
+                tdCount: row.AreaMapCols ?? row.tdCount,
+                GapX: row.AreaGapX ?? 12,
+                GapY: row.AreaGapY ?? 12,
+                EmptyRowHeight: row.AreaEmptyRowHeight ?? 24,
+                EmptyColWidth: row.AreaEmptyColWidth ?? 24,
                 rowIndex: row.rowIndex,
                 colIndex: row.colIndex,
                 tempItem: row.tempItem,

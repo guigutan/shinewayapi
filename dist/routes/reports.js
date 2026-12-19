@@ -33,7 +33,14 @@ export const reportQueries = {
     JOIN workflow_requestbase wrb ON wrb.requestid=m.requestId LEFT JOIN workflow_nodebase wnb ON wnb.id=wrb.currentnodeid
     LEFT JOIN HrmResource hr ON hr.id=d.xm WHERE ISNULL(wrb.deleted,0)=0 AND d.jbrqs<=@endDate AND d.jbrqz>=@startDate`,
     travel: `SELECT ${common}, m.ksrq AS startDate,m.kssj AS startTime,m.jsrq AS endDate,m.jssj AS endTime,
-    m.ts AS days,m.xs AS hours,CAST(m.ccsy AS nvarchar(max)) AS reason,m.ccdd AS destination
+    m.ts AS days,m.xs AS hours,CAST(m.ccsy AS nvarchar(max)) AS reason,m.ccdd AS destination,
+    STUFF((SELECT N',' + companion.lastname
+      FROM HrmResource companion
+      WHERE CHARINDEX(',' + CONVERT(varchar(20),companion.id) + ',',
+        ',' + REPLACE(CAST(m.txry AS varchar(max)),' ','') + ',') > 0
+      ORDER BY CHARINDEX(',' + CONVERT(varchar(20),companion.id) + ',',
+        ',' + REPLACE(CAST(m.txry AS varchar(max)),' ','') + ',')
+      FOR XML PATH(''),TYPE).value('.','nvarchar(max)'),1,1,N'') AS companions
     FROM formtable_main_8 m JOIN workflow_requestbase wrb ON wrb.requestid=m.requestId
     LEFT JOIN workflow_nodebase wnb ON wnb.id=wrb.currentnodeid LEFT JOIN HrmResource hr ON hr.id=m.ry
     WHERE ISNULL(wrb.deleted,0)=0 AND m.ksrq<=@endDate AND m.jsrq>=@startDate`,

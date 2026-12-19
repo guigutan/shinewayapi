@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { currentUser, hashPassword, requireAuth } from '../auth.js';
-const modules = ['dashboard', 'machines', 'machine-types', 'products', 'schedules', 'collection', 'attendance', 'reports', 'users', 'departments', 'settings'];
+const modules = ['dashboard', 'machines', 'machine-types', 'products', 'schedules', 'qr-quality', 'collection', 'attendance', 'reports', 'users', 'departments', 'settings'];
 const id = z.object({ id: z.coerce.number().int().positive() });
 const permission = async (pool, userId, key, edit = false) => {
     const [r] = await pool.execute('SELECT CanView,CanEdit FROM t_module_permission WHERE UserID=? AND ModuleKey=?', [userId, key]);

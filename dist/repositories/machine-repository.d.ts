@@ -22,8 +22,6 @@ export interface MachineMutation {
     IpAddr: string | null;
     PortNum: number | null;
     OrderBy: number;
-    trCount: number;
-    tdCount: number;
     rowIndex: number;
     colIndex: number;
     tempItem: string | null;
